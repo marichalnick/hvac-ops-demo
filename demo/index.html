@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HVAC Ops demo</title>
+<meta name="claude:search" content="Clickable demo of a voice-note-to-work-order flow for heating installers. The visitor plays a technician's WhatsApp voice note, watches it turn into a structured work order for the planner, approves it and sees the customer update. Three panels styled like chat screens and a form, with three sample scenarios. Also known as a field service automation prototype or werkbon demo.">
+<style>:root{color-scheme:light}</style>
+<style>
+  :root{
+    --bg:#f4f1ea; --card:#ffffff; --ink:#1d1f1e; --muted:#66706b; --line:#e3ded3;
+    --accent:#0f6b5c; --accent-soft:#e2f0ec; --warn:#b45309; --warn-soft:#fdf0dc;
+    --wa:#dcf8c6; --wa-bg:#ece5dd; --radius:14px;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;background:var(--bg);color:var(--ink);line-height:1.45}
+  header{padding:20px 18px 8px;max-width:1100px;margin:0 auto}
+  h1{font-size:20px;margin:0 0 4px;letter-spacing:-.01em}
+  header p{margin:0;color:var(--muted);font-size:14px}
+  .tabs{display:flex;gap:8px;padding:12px 18px;max-width:1100px;margin:0 auto;flex-wrap:wrap}
+  .tab{border:1px solid var(--line);background:var(--card);padding:8px 12px;border-radius:999px;font-size:14px;cursor:pointer;color:var(--ink)}
+  .tab[aria-selected="true"]{background:var(--ink);color:#fff;border-color:var(--ink)}
+  main{max-width:1100px;margin:0 auto;padding:6px 18px 40px;display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
+  @media (max-width:900px){main{grid-template-columns:1fr}}
+  .panel{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);overflow:hidden;display:flex;flex-direction:column;min-height:420px}
+  .panel h2{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:0;padding:12px 14px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center}
+  .step{font-size:11px;background:var(--bg);color:var(--muted);padding:2px 8px;border-radius:999px;text-transform:none;letter-spacing:0}
+  .chat{background:var(--wa-bg);flex:1;padding:14px;display:flex;flex-direction:column;gap:8px}
+  .bubble{max-width:88%;padding:8px 10px;border-radius:10px;font-size:14px;box-shadow:0 1px 0 rgba(0,0,0,.06);background:#fff}
+  .bubble.out{align-self:flex-end;background:var(--wa)}
+  .bubble small{display:block;color:var(--muted);font-size:11px;margin-top:4px;text-align:right}
+  .voice{display:flex;align-items:center;gap:10px;min-width:220px}
+  .play{width:32px;height:32px;border-radius:50%;border:0;background:var(--accent);color:#fff;cursor:pointer;font-size:13px;flex:none}
+  .wave{flex:1;height:22px;background:repeating-linear-gradient(90deg,#9fb8b1 0 3px,transparent 3px 6px);border-radius:4px;opacity:.7;position:relative;overflow:hidden}
+  .wave i{position:absolute;inset:0;width:0;background:repeating-linear-gradient(90deg,var(--accent) 0 3px,transparent 3px 6px)}
+  .transcript{font-style:italic;color:#3b423f}
+  .body{padding:14px;flex:1;display:flex;flex-direction:column;gap:10px}
+  .empty{color:var(--muted);font-size:14px;margin:auto;text-align:center;max-width:240px}
+  .fields{display:grid;grid-template-columns:auto 1fr;gap:6px 12px;font-size:14px;margin:0}
+  .fields dt{color:var(--muted)}
+  .fields dd{margin:0}
+  .missing{color:var(--warn);font-weight:600}
+  .badge{display:inline-block;font-size:12px;padding:3px 9px;border-radius:999px;font-weight:600}
+  .badge.ok{background:var(--accent-soft);color:var(--accent)}
+  .badge.warn{background:var(--warn-soft);color:var(--warn)}
+  .btn{border:0;background:var(--accent);color:#fff;padding:10px 14px;border-radius:10px;font-size:14px;font-weight:600;cursor:pointer}
+  .btn.secondary{background:var(--bg);color:var(--ink);border:1px solid var(--line)}
+  .btn:disabled{opacity:.4;cursor:default}
+  .row{display:flex;gap:8px;flex-wrap:wrap}
+  .processing{display:flex;flex-direction:column;gap:6px;font-size:14px;color:var(--muted)}
+  .processing div::before{content:"○ ";color:var(--line)}
+  .processing div.done{color:var(--ink)}
+  .processing div.done::before{content:"● ";color:var(--accent)}
+  .note{font-size:13px;color:var(--muted);max-width:1100px;margin:0 auto;padding:0 18px 30px}
+  .stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:auto}
+  .stat{background:var(--bg);border-radius:10px;padding:8px;text-align:center}
+  .stat b{display:block;font-size:18px}
+  .stat span{font-size:11px;color:var(--muted)}
+</style>
+</head>
+<body>
+<header>
+  <h1>HVAC Ops: van spraakbericht tot werkbon</h1>
+  <p>Demo met voorbeelddata. Kies een scenario en volg de drie stappen.</p>
+</header>
+
+<nav class="tabs" role="tablist" id="tabs"></nav>
+
+<main>
+  <section class="panel" aria-label="Technieker">
+    <h2>Technieker <span class="step">stap 1</span></h2>
+    <div class="chat" id="techChat"></div>
+  </section>
+
+  <section class="panel" aria-label="Planner">
+    <h2>Planner <span class="step">stap 2</span></h2>
+    <div class="body" id="planner"></div>
+  </section>
+
+  <section class="panel" aria-label="Klant">
+    <h2>Klant <span class="step">stap 3</span></h2>
+    <div class="chat" id="customerChat"></div>
+  </section>
+</main>
+
+<p class="note">Alle namen en adressen zijn verzonnen. In een echte opzet komt het spraakbericht binnen via WhatsApp, zet een spraakmodel het om in tekst en maakt Claude er een werkbon van. De planner keurt goed voor er iets naar de klant of de software gaat.</p>
+
+<script>
+const SCENARIOS = [
+  {
+    id: "onderhoud", label: "Onderhoud",
+    tech: "Jan", time: "16:42", duration: "0:21",
+    transcript: "Onderhoud gedaan bij mevrouw Peeters in de Kerkstraat 12. Vaillant ecoTEC ketel. Branderkamer gereinigd, rookgasanalyse gedaan, alles in orde. Twee nieuwe pakkingen gestoken. Anderhalf uur gewerkt.",
+    wo: { klant: "Mevrouw Peeters", adres: "Kerkstraat 12", type: "Onderhoud", toestel: "Vaillant ecoTEC", werk: "Branderkamer gereinigd, rookgasanalyse gedaan, alles in orde.", onderdelen: "2x pakking", uren: "1,5 u", vervolg: "Nee", urgentie: "Normaal", ontbreekt: [] },
+    customer: "Beste mevrouw Peeters,\n\nVandaag deed Jan het onderhoud van uw Vaillant-ketel. Alles is in orde: de branderkamer is gereinigd en de rookgasanalyse was goed.\n\nOver 12 maanden sturen we u een herinnering voor het volgende onderhoud.\n\nVragen? Antwoord gewoon op dit bericht."
+  },
+  {
+    id: "herstelling", label: "Herstelling met vervolg",
+    tech: "Pieter", time: "11:05", duration: "0:28",
+    transcript: "Bij meneer Janssens in de Molenlei 7, Bulex warmtepomp, klant had geen verwarming. Ontsteker was kapot, de circulatiepomp maakt ook lawaai. Ontsteker vervangen. Circulatiepomp moeten we bestellen en volgende week terugkomen. Twee uur.",
+    wo: { klant: "Meneer Janssens", adres: "Molenlei 7", type: "Herstelling", toestel: "Bulex warmtepomp", werk: "Defecte ontsteker vervangen. Circulatiepomp maakt lawaai.", onderdelen: "1x ontsteker", uren: "2 u", vervolg: "Ja: circulatiepomp bestellen en vervangen", urgentie: "Hoog", ontbreekt: [] },
+    customer: "Beste meneer Janssens,\n\nPieter heeft vandaag de ontsteker van uw warmtepomp vervangen. De verwarming werkt terug.\n\nDe circulatiepomp maakt nog lawaai. We bestellen een nieuwe en bellen u om volgende week een moment af te spreken.\n\nVragen? Antwoord gewoon op dit bericht."
+  },
+  {
+    id: "onvolledig", label: "Onvolledig bericht",
+    tech: "Kevin", time: "18:20", duration: "0:09",
+    transcript: "Ketel terug in gang gezet, druk was gezakt, bijgevuld en lek gezocht maar niks gevonden. Moet ze nog eens langs komen als het terug gebeurt.",
+    wo: { klant: null, adres: null, type: "Herstelling", toestel: null, werk: "Druk was gezakt, ketel bijgevuld en terug in gang gezet. Geen lek gevonden.", onderdelen: "Geen", uren: null, vervolg: "Ja, als de druk opnieuw zakt", urgentie: "Normaal", ontbreekt: ["klant", "adres", "toestel", "werkuren"] },
+    customer: null
+  }
+];
+
+const LABELS = { klant: "Klant", adres: "Adres", type: "Type", toestel: "Toestel", werk: "Uitgevoerd", onderdelen: "Onderdelen", uren: "Werkuren", vervolg: "Vervolg", urgentie: "Urgentie" };
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+let current = SCENARIOS[0];
+let timers = [];
+
+function clearTimers(){ timers.forEach(clearTimeout); timers = []; }
+function later(fn, ms){ timers.push(setTimeout(fn, ms)); }
+
+function renderTabs(){
+  $("tabs").innerHTML = SCENARIOS.map(s =>
+    `<button class="tab" role="tab" aria-selected="${s.id === current.id}" data-id="${s.id}">${esc(s.label)}</button>`).join("");
+  $("tabs").querySelectorAll(".tab").forEach(b => b.onclick = () => { current = SCENARIOS.find(s => s.id === b.dataset.id); start(); });
+}
+
+function start(){
+  clearTimers();
+  renderTabs();
+  $("techChat").innerHTML = `
+    <div class="bubble out">
+      <div class="voice"><button class="play" id="play" aria-label="Spraakbericht afspelen">▶</button><div class="wave"><i id="prog"></i></div><span>${current.duration}</span></div>
+      <small>${esc(current.tech)} · ${current.time}</small>
+    </div>`;
+  $("planner").innerHTML = `<p class="empty">Speel het spraakbericht van ${esc(current.tech)} af om de werkbon te laten maken.</p>`;
+  $("customerChat").innerHTML = "";
+  $("play").onclick = play;
+}
+
+function play(){
+  $("play").disabled = true;
+  $("prog").style.transition = "width 1.6s linear";
+  requestAnimationFrame(() => $("prog").style.width = "100%");
+  later(() => {
+    $("techChat").insertAdjacentHTML("beforeend", `<div class="bubble out"><span class="transcript">"${esc(current.transcript)}"</span><small>transcriptie</small></div>`);
+    process();
+  }, 1700);
+}
+
+function process(){
+  const steps = ["Spraak omgezet naar tekst", "Werkbon opgebouwd door Claude", "Gecontroleerd op ontbrekende info"];
+  $("planner").innerHTML = `<div class="processing">${steps.map((s, i) => `<div id="ps${i}">${s}</div>`).join("")}</div>`;
+  steps.forEach((_, i) => later(() => $("ps" + i).classList.add("done"), 500 + i * 600));
+  later(showWorkOrder, 500 + steps.length * 600 + 200);
+}
+
+function showWorkOrder(){
+  const wo = current.wo;
+  const ok = wo.ontbreekt.length === 0;
+  const rows = Object.keys(LABELS).map(k => {
+    const v = wo[k];
+    return `<dt>${LABELS[k]}</dt><dd>${v ? esc(v) : '<span class="missing">ontbreekt</span>'}</dd>`;
+  }).join("");
+  $("planner").innerHTML = `
+    <div><span class="badge ${ok ? "ok" : "warn"}">${ok ? "Klaar voor goedkeuring" : "Te controleren: " + wo.ontbreekt.length + " velden ontbreken"}</span></div>
+    <dl class="fields">${rows}</dl>
+    <div class="row">
+      ${ok ? '<button class="btn" id="approve">Goedkeuren en klant verwittigen</button>'
+           : '<button class="btn" id="ask">Vraag ontbrekende info aan ' + esc(current.tech) + '</button>'}
+      <button class="btn secondary" id="reset">Opnieuw</button>
+    </div>
+    <div class="stats">
+      <div class="stat"><b>2 min</b><span>doel: werkbon na interventie</span></div>
+      <div class="stat"><b>0</b><span>typwerk technieker</span></div>
+      <div class="stat"><b>1 klik</b><span>voor planner</span></div>
+    </div>`;
+  $("reset").onclick = start;
+  if (ok) $("approve").onclick = approve; else $("ask").onclick = askMissing;
+}
+
+function approve(){
+  $("approve").disabled = true;
+  $("approve").textContent = "Goedgekeurd en opgeslagen";
+  later(() => {
+    $("customerChat").innerHTML = `<div class="bubble">${esc(current.customer).replace(/\n/g, "<br>")}<small>WhatsApp · ${current.time}</small></div>`;
+  }, 400);
+}
+
+function askMissing(){
+  $("ask").disabled = true;
+  $("ask").textContent = "Vraag verstuurd";
+  const q = "Bedankt " + current.tech + ". Voor deze werkbon ontbreken nog: " + current.wo.ontbreekt.join(", ") + ". Kan je die even inspreken?";
+  later(() => {
+    $("techChat").insertAdjacentHTML("beforeend", `<div class="bubble">${esc(q)}<small>HVAC Ops · automatisch</small></div>`);
+    $("customerChat").innerHTML = `<p class="empty" style="color:#66706b">Er gaat niets naar de klant zolang de werkbon niet volledig en goedgekeurd is.</p>`;
+  }, 400);
+}
+
+start();
+</script>
+</body>
+</html>

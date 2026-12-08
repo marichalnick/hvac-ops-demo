@@ -1,0 +1,155 @@
+{
+  "name": "HVAC Ops - Spraakwerkbon",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "hvac-werkbon",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "id": "a1",
+      "name": "WhatsApp webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [0, 300],
+      "webhookId": "hvac-werkbon"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Keep only voice messages from known technicians.\nconst TECHNICIANS = ($env.HVAC_TECHNICIANS || '').split(',').map(s => s.trim()).filter(Boolean);\nconst out = [];\nfor (const item of $input.all()) {\n  const value = item.json.body?.entry?.[0]?.changes?.[0]?.value;\n  const msg = value?.messages?.[0];\n  if (!msg || msg.type !== 'audio') continue;\n  if (TECHNICIANS.length && !TECHNICIANS.includes(msg.from)) continue;\n  out.push({ json: {\n    from: msg.from,\n    technician: value.contacts?.[0]?.profile?.name || msg.from,\n    media_id: msg.audio.id,\n    received_at: new Date(Number(msg.timestamp) * 1000).toISOString()\n  }});\n}\nreturn out;"
+      },
+      "id": "a2",
+      "name": "Spraakbericht eruit halen",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [220, 300]
+    },
+    {
+      "parameters": {
+        "url": "=https://graph.facebook.com/v20.0/{{ $json.media_id }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {}
+      },
+      "id": "a3",
+      "name": "Media-URL ophalen",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [440, 300]
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.url }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": { "response": { "response": { "responseFormat": "file", "outputPropertyName": "audio" } } }
+      },
+      "id": "a4",
+      "name": "Audio downloaden",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [660, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.TRANSCRIBE_URL }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "contentType": "multipart-form-data",
+        "bodyParameters": {
+          "parameters": [
+            { "parameterType": "formBinaryData", "name": "file", "inputDataFieldName": "audio" },
+            { "name": "model", "value": "={{ $env.TRANSCRIBE_MODEL }}" },
+            { "name": "language", "value": "nl" }
+          ]
+        },
+        "options": {}
+      },
+      "id": "a5",
+      "name": "Transcriptie",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [880, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.anthropic.com/v1/messages",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "anthropic-version", "value": "2023-06-01" },
+            { "name": "content-type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"model\": \"{{ $env.HVAC_OPS_MODEL || 'claude-sonnet-5-5' }}\",\n  \"max_tokens\": 1024,\n  \"system\": \"Je zet het ingesproken verslag van een HVAC-technieker om in een werkbon. Antwoord uitsluitend met geldige JSON met de velden: klant_naam, adres, type_interventie (onderhoud|herstelling|installatie|diagnose), toestel, uitgevoerd_werk, onderdelen [{naam, aantal}], werkuren, vervolg_nodig, vervolg_omschrijving, urgentie (laag|normaal|hoog), ontbrekende_info []. Verzin niets: wat niet gezegd is wordt null en komt in ontbrekende_info.\",\n  \"messages\": [{ \"role\": \"user\", \"content\": {{ JSON.stringify($json.text) }} }]\n}",
+        "options": {}
+      },
+      "id": "a6",
+      "name": "Claude-extractie",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1100, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const meta = $('Spraakbericht eruit halen').first().json;\nconst transcript = $('Transcriptie').first().json.text;\nconst text = ($json.content || []).filter(b => b.type === 'text').map(b => b.text).join('');\nconst match = text.match(/\\{[\\s\\S]*\\}/);\nif (!match) throw new Error('Geen JSON van het model');\nconst wo = JSON.parse(match[0]);\nconst review = (wo.ontbrekende_info || []).length > 0 || wo.urgentie === 'hoog';\nreturn [{ json: {\n  datum: meta.received_at,\n  technieker: meta.technician,\n  ...wo,\n  onderdelen: (wo.onderdelen || []).map(p => `${p.aantal}x ${p.naam}`).join('; '),\n  ontbrekende_info: (wo.ontbrekende_info || []).join(', '),\n  status: review ? 'te controleren' : 'klaar voor goedkeuring',\n  transcript\n}}];"
+      },
+      "id": "a7",
+      "name": "Werkbon opbouwen",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1320, 300]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": { "__rl": true, "mode": "id", "value": "={{ $env.HVAC_SHEET_ID }}" },
+        "sheetName": { "__rl": true, "mode": "name", "value": "Werkbonnen" },
+        "columns": { "mappingMode": "autoMapInputData", "value": {} },
+        "options": {}
+      },
+      "id": "a8",
+      "name": "Naar Google Sheet",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [1540, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://graph.facebook.com/v20.0/{{ $env.WHATSAPP_PHONE_ID }}/messages",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"messaging_product\": \"whatsapp\",\n  \"to\": \"{{ $env.PLANNER_PHONE }}\",\n  \"type\": \"text\",\n  \"text\": { \"body\": {{ JSON.stringify('Nieuwe werkbon van ' + $json.technieker + ' (' + $json.status + ')\\n' + ($json.klant_naam || 'klant onbekend') + ', ' + ($json.adres || 'adres onbekend') + '\\n' + $json.uitgevoerd_werk + ($json.ontbrekende_info ? '\\nOntbreekt: ' + $json.ontbrekende_info : '')) }} }\n}",
+        "options": {}
+      },
+      "id": "a9",
+      "name": "Planner verwittigen",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1760, 300]
+    }
+  ],
+  "connections": {
+    "WhatsApp webhook": { "main": [[{ "node": "Spraakbericht eruit halen", "type": "main", "index": 0 }]] },
+    "Spraakbericht eruit halen": { "main": [[{ "node": "Media-URL ophalen", "type": "main", "index": 0 }]] },
+    "Media-URL ophalen": { "main": [[{ "node": "Audio downloaden", "type": "main", "index": 0 }]] },
+    "Audio downloaden": { "main": [[{ "node": "Transcriptie", "type": "main", "index": 0 }]] },
+    "Transcriptie": { "main": [[{ "node": "Claude-extractie", "type": "main", "index": 0 }]] },
+    "Claude-extractie": { "main": [[{ "node": "Werkbon opbouwen", "type": "main", "index": 0 }]] },
+    "Werkbon opbouwen": { "main": [[{ "node": "Naar Google Sheet", "type": "main", "index": 0 }]] },
+    "Naar Google Sheet": { "main": [[{ "node": "Planner verwittigen", "type": "main", "index": 0 }]] }
+  },
+  "settings": { "executionOrder": "v1" },
+  "pinData": {}
+}
